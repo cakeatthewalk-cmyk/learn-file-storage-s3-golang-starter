@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
@@ -11,6 +12,7 @@ import (
 func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Request) {
 	videoIDString := r.PathValue("videoID")
 	videoID, err := uuid.Parse(videoIDString)
+	const maxMemory = 10 << 20
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Invalid ID", err)
 		return
@@ -28,10 +30,46 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	err = r.ParseMultipartForm(maxMemory)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Could not parse data", err)
+		return
+	}
+	file, fileHeader, err := r.FormFile("thumbnail")
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "problem with the file", err)
+		return
+	}
+	defer file.Close()
+	mediaType := fileHeader.Header.Get("Content-Type")
 
-	fmt.Println("uploading thumbnail for video", videoID, "by user", userID)
+	imageData, err := io.ReadAll(file)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "could not read image data", err)
+		return
+	}
+	vid, err := cfg.db.GetVideo(videoID)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "could not find video", err)
+		return
+	}
+	if vid.UserID != userID {
+		respondWithError(w, http.StatusUnauthorized, "Unauthorized", fmt.Errorf("not authorized"))
+		return
+	}
 
-	// TODO: implement the upload here
+	tn := thumbnail{data: imageData, mediaType: mediaType}
 
-	respondWithJSON(w, http.StatusOK, struct{}{})
+	videoThumbnails[videoID] = tn
+	thumbURL := fmt.Sprintf("http://localhost:%s/api/thumbnails/%s", cfg.port, videoIDString)
+	vid.ThumbnailURL = &thumbURL
+
+	err = cfg.db.UpdateVideo(vid)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "could not update video", err)
+		delete(videoThumbnails, videoID)
+		return
+	}
+
+	respondWithJSON(w, http.StatusOK, vid)
 }
