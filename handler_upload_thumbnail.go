@@ -1,10 +1,12 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
@@ -44,11 +46,11 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	defer file.Close()
 	mediaType := fileHeader.Header.Get("Content-Type")
 
-	imageData, err := io.ReadAll(file)
+	/*imageData, err := io.ReadAll(file)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "could not read image data", err)
 		return
-	}
+	}*/
 	vid, err := cfg.db.GetVideo(videoID)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "could not find video", err)
@@ -58,13 +60,29 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		respondWithError(w, http.StatusUnauthorized, "Unauthorized", fmt.Errorf("not authorized"))
 		return
 	}
-
+	parts := strings.Split(mediaType, "/")
+	if len(parts) != 2 {
+		respondWithError(w, http.StatusBadRequest, "Wrong content-type", fmt.Errorf("Content-type not good"))
+		return
+	}
+	mediaType = parts[1]
 	//tn := thumbnail{data: imageData, mediaType: mediaType}
-
-	tn64 := base64.StdEncoding.EncodeToString(imageData)
+	filePath := filepath.Join(cfg.assetsRoot, videoIDString+"."+mediaType)
+	osFile, err := os.Create(filePath)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Upload error", fmt.Errorf("Could not create file."))
+		return
+	}
+	defer osFile.Close()
+	_, err = io.Copy(osFile, file)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Upload error", fmt.Errorf("Could not copy data."))
+		return
+	}
+	//tn64 := base64.StdEncoding.EncodeToString(imageData)
 
 	//videoThumbnails[videoID] = tn
-	thumbURL := fmt.Sprintf("data:%s;base64,%s", mediaType, tn64)
+	thumbURL := fmt.Sprintf("http://localhost:%v/assets/%v.%v", cfg.port, videoID, mediaType)
 	vid.ThumbnailURL = &thumbURL
 
 	err = cfg.db.UpdateVideo(vid)
