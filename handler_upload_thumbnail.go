@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -46,11 +47,16 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	defer file.Close()
 	mediaType := fileHeader.Header.Get("Content-Type")
 
-	/*imageData, err := io.ReadAll(file)
+	mimeType, _, err := mime.ParseMediaType(mediaType)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "could not read image data", err)
+		respondWithError(w, http.StatusBadRequest, "Could not parse content header", err)
 		return
-	}*/
+	}
+	if mimeType != "image/png" && mimeType != "image/jpg" {
+		respondWithError(w, http.StatusBadRequest, "Only png and jpg are valid", fmt.Errorf("Wrong type of image"))
+		return
+	}
+
 	vid, err := cfg.db.GetVideo(videoID)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "could not find video", err)
@@ -66,7 +72,6 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	mediaType = parts[1]
-	//tn := thumbnail{data: imageData, mediaType: mediaType}
 	filePath := filepath.Join(cfg.assetsRoot, videoIDString+"."+mediaType)
 	osFile, err := os.Create(filePath)
 	if err != nil {
@@ -79,16 +84,12 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		respondWithError(w, http.StatusBadRequest, "Upload error", fmt.Errorf("Could not copy data."))
 		return
 	}
-	//tn64 := base64.StdEncoding.EncodeToString(imageData)
-
-	//videoThumbnails[videoID] = tn
 	thumbURL := fmt.Sprintf("http://localhost:%v/assets/%v.%v", cfg.port, videoID, mediaType)
 	vid.ThumbnailURL = &thumbURL
 
 	err = cfg.db.UpdateVideo(vid)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "could not update video", err)
-		//delete(videoThumbnails, videoID)
 		return
 	}
 
