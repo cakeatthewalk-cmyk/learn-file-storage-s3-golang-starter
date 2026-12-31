@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -72,7 +74,10 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	mediaType = parts[1]
-	filePath := filepath.Join(cfg.assetsRoot, videoIDString+"."+mediaType)
+	key := make([]byte, 32)
+	rand.Read(key)
+	fn := base64.RawURLEncoding.EncodeToString(key)
+	filePath := filepath.Join(cfg.assetsRoot, fn+"."+mediaType)
 	osFile, err := os.Create(filePath)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, "Upload error", fmt.Errorf("Could not create file."))
@@ -84,7 +89,7 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		respondWithError(w, http.StatusBadRequest, "Upload error", fmt.Errorf("Could not copy data."))
 		return
 	}
-	thumbURL := fmt.Sprintf("http://localhost:%v/assets/%v.%v", cfg.port, videoID, mediaType)
+	thumbURL := fmt.Sprintf("http://localhost:%v/assets/%v.%v", cfg.port, fn, mediaType)
 	vid.ThumbnailURL = &thumbURL
 
 	err = cfg.db.UpdateVideo(vid)
